@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>業務フロー描画・DX診断アプリ</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.6.1/mermaid.min.js"></script>
+    <style>
+        .mermaid {
+            background-color: white;
+            border-radius: 8px;
+            padding: 20px;
+        }
+        .chat-message {
+            animation: fadeIn 0.3s ease-in;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .dx-highlight {
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { background-color: #fef3c7; }
+            50% { background-color: #fde68a; }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <div class="container mx-auto px-4 py-8 max-w-6xl">
+        <!-- ヘッダー -->
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+            <h1 class="text-3xl font-bold text-gray-800 mb-2">業務フロー描画・DX診断アプリ</h1>
+            <p class="text-gray-600">AIとの対話で業務フローを可視化し、自動化・省力化のポイントを発見しましょう</p>
+        </div>
+
+        <div class="grid lg:grid-cols-3 gap-6">
+            <!-- チャット部分 -->
+            <div class="lg:col-span-1">
+                <div class="bg-white rounded-lg shadow-lg h-96 flex flex-col">
+                    <div class="p-4 border-b bg-blue-50 rounded-t-lg">
+                        <h2 class="text-lg font-semibold text-gray-800">AIアシスタント</h2>
+                    </div>
+                    <div id="chatMessages" class="flex-1 p-4 overflow-y-auto space-y-3">
+                        <div class="chat-message">
+                            <div class="bg-blue-100 p-3 rounded-lg">
+                                <p class="text-sm"><strong>AI:</strong> こんにちは！業務フローの作成をお手伝いします。まず、どのような業務について整理したいですか？（例：営業プロセス、採用業務、経理処理など）</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="p-4 border-t">
+                        <div class="flex space-x-2">
+                            <input type="text" id="userInput" placeholder="メッセージを入力..." 
+                                   class="flex-1 p-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <button onclick="sendMessage()" class="bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600">
+                                送信
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- クイックアクション -->
+                <div class="bg-white rounded-lg shadow-lg p-4 mt-4">
+                    <h3 class="font-semibold text-gray-800 mb-3">クイックスタート</h3>
+                    <div class="space-y-2">
+                        <button onclick="quickStart('営業')" class="w-full text-left p-2 bg-gray-50 rounded hover:bg-gray-100">
+                            📈 営業プロセス
+                        </button>
+                        <button onclick="quickStart('採用')" class="w-full text-left p-2 bg-gray-50 rounded hover:bg-gray-100">
+                            👥 採用業務
+                        </button>
+                        <button onclick="quickStart('経理')" class="w-full text-left p-2 bg-gray-50 rounded hover:bg-gray-100">
+                            💰 経理処理
+                        </button>
+                        <button onclick="quickStart('カスタマーサポート')" class="w-full text-left p-2 bg-gray-50 rounded hover:bg-gray-100">
+                            🎧 カスタマーサポート
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- フロー図表示部分 -->
+            <div class="lg:col-span-2">
+                <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+                    <div class="flex justify-between items-center mb-4">
+                        <h2 class="text-xl font-semibold text-gray-800">業務フロー図</h2>
+                        <div class="space-x-2">
+                            <button onclick="exportFlow()" class="bg-green-500 text-white px-3 py-1 rounded text-sm hover:bg-green-600">
+                                エクスポート
+                            </button>
+                            <button onclick="resetFlow()" class="bg-gray-500 text-white px-3 py-1 rounded text-sm hover:bg-gray-600">
+                                リセット
+                            </button>
+                        </div>
+                    </div>
+                    <div id="flowChart" class="border rounded-lg min-h-64 p-4 bg-gray-50">
+                        <div class="text-center text-gray-500 mt-20">
+                            AIとの対話を開始すると、ここに業務フローが表示されます
+                        </div>
+                    </div>
+                </div>
+
+                <!-- DX診断結果 -->
+                <div class="bg-white rounded-lg shadow-lg p-6">
+                    <h2 class="text-xl font-semibold text-gray-800 mb-4">DX化・省力化診断</h2>
+                    <div id="dxAnalysis" class="space-y-3">
+                        <div class="text-center text-gray-500">
+                            業務フローが作成されると、自動化可能なポイントを分析します
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let conversationState = {
+            stage: 'initial',
+            businessType: '',
+            steps: [],
+            currentStep: 0
+        };
+
+        let flowData = {
+            nodes: [],
+            edges: []
+        };
+
+        const dxPatterns = [
+            { keyword: ['入力', 'データ入力', '手入力'], suggestion: 'RPA・OCR・フォーム自動化', priority: 'high' },
+            { keyword: ['承認', '決裁', 'チェック'], suggestion: 'ワークフロー自動化・電子決裁', priority: 'high' },
+            { keyword: ['メール', '連絡', '通知'], suggestion: 'チャットボット・自動通知システム', priority: 'medium' },
+            { keyword: ['計算', '集計', '分析'], suggestion: 'Excel自動化・BIツール', priority: 'high' },
+            { keyword: ['ファイル', '資料作成', '書類'], suggestion: 'テンプレート自動生成・文書管理システム', priority: 'medium' },
+            { keyword: ['スケジュール', '予定', '調整'], suggestion: 'スケジューリング自動化', priority: 'low' },
+            { keyword: ['顧客対応', '問い合わせ', 'サポート'], suggestion: 'チャットボット・FAQ自動化', priority: 'medium' }
+        ];
+
+        function sendMessage() {
+            const input = document.getElementById('userInput');
+            const message = input.value.trim();
+            if (!message) return;
+
+            addMessage('user', message);
+            input.value = '';
+
+            setTimeout(() => {
+                processUserInput(message);
+            }, 500);
+        }
+
+        function addMessage(sender, message) {
+            const chatMessages = document.getElementById('chatMessages');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'chat-message';
+            
+            if (sender === 'user') {
+                messageDiv.innerHTML = `
+                    <div class="bg-gray-100 p-3 rounded-lg ml-8">
+                        <p class="text-sm"><strong>あなた:</strong> ${message}</p>
+                    </div>
+                `;
+            } else {
+                messageDiv.innerHTML = `
+                    <div class="bg-blue-100 p-3 rounded-lg mr-8">
+                        <p class="text-sm"><strong>AI:</strong> ${message}</p>
+                    </div>
+                `;
+            }
+            
+            chatMessages.appendChild(messageDiv);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        function processUserInput(message) {
+            let response = '';
+
+            switch (conversationState.stage) {
+                case 'initial':
+                    conversationState.businessType = message;
+                    conversationState.stage = 'collecting_steps';
+                    response = `${message}の業務フローを作成しますね。まず最初のステップを教えてください。「○○から始まります」のように教えていただけますか？`;
+                    break;
+
+                case 'collecting_steps':
+                    conversationState.steps.push({
+                        step: conversationState.steps.length + 1,
+                        description: message,
+                        responsible: '',
+                        duration: '',
+                        tools: []
+                    });
+
+                    if (conversationState.steps.length === 1) {
+                        response = `ステップ1「${message}」を記録しました。次のステップはどのような作業ですか？`;
+                    } else if (conversationState.steps.length < 5) {
+                        response = `ステップ${conversationState.steps.length}「${message}」を追加しました。他にもステップがありますか？（「完了」と入力すると業務フローを生成します）`;
+                    } else {
+                        response = `ステップ${conversationState.steps.length}「${message}」を追加しました。十分な情報が集まりました。業務フローを生成しますね！`;
+                        generateFlow();
+                        conversationState.stage = 'completed';
+                    }
+                    break;
+
+                case 'completed':
+                    if (message.includes('完了') || message.includes('終了')) {
+                        generateFlow();
+                        response = '業務フローを生成し、DX化のポイントを分析しました！';
+                    } else {
+                        conversationState.steps.push({
+                            step: conversationState.steps.length + 1,
+                            description: message,
+                            responsible: '',
+                            duration: '',
+                            tools: []
+                        });
+                        generateFlow();
+                        response = `新しいステップを追加して、フローを更新しました！`;
+                    }
+                    break;
+            }
+
+            addMessage('ai', response);
+
+            if (message.includes('完了') && conversationState.stage === 'collecting_steps') {
+                generateFlow();
+                conversationState.stage = 'completed';
+            }
+        }
+
+        function quickStart(businessType) {
+            conversationState.businessType = businessType;
+            conversationState.stage = 'completed';
+
+            const sampleFlows = {
+                '営業': [
+                    'リード獲得・問い合わせ受付',
+                    '初回ヒアリング・ニーズ確認',
+                    '提案資料作成',
+                    'プレゼンテーション実施',
+                    '見積書作成・提出',
+                    '契約書作成・締結'
+                ],
+                '採用': [
+                    '求人票作成・公開',
+                    '応募書類確認・書類選考',
+                    '一次面接実施',
+                    '最終面接実施',
+                    '内定通知・条件提示',
+                    '入社手続き'
+                ],
+                '経理': [
+                    '請求書受領・確認',
+                    '承認申請・決裁',
+                    '支払い処理',
+                    '仕訳入力',
+                    '月次締め処理',
+                    'レポート作成'
+                ],
+                'カスタマーサポート': [
+                    '問い合わせ受付',
+                    '問題分類・優先度設定',
+                    '担当者アサイン',
+                    '調査・解決策検討',
+                    '顧客回答・解決',
+                    'ケースクローズ・フィードバック'
+                ]
+            };
+
+            conversationState.steps = sampleFlows[businessType].map((desc, index) => ({
+                step: index + 1,
+                description: desc,
+                responsible: '',
+                duration: '',
+                tools: []
+            }));
+
+            addMessage('ai', `${businessType}業務のサンプルフローを生成しました。このフローを基に修正や追加も可能です。`);
+            generateFlow();
+        }
+
+        function generateFlow() {
+            if (conversationState.steps.length === 0) return;
+
+            let mermaidCode = 'graph TD\n';
+            let nodeId = 'A';
+
+            // ノード作成
+            conversationState.steps.forEach((step, index) => {
+                const currentNodeId = String.fromCharCode(65 + index); // A, B, C...
+                mermaidCode += `    ${currentNodeId}[${step.description}]\n`;
+                
+                if (index > 0) {
+                    const prevNodeId = String.fromCharCode(64 + index); // 前のノード
+                    mermaidCode += `    ${prevNodeId} --> ${currentNodeId}\n`;
+                }
+            });
+
+            // スタイル追加
+            mermaidCode += '\n    classDef default fill:#e1f5fe,stroke:#01579b,stroke-width:2px,color:#000\n';
+
+            const flowChart = document.getElementById('flowChart');
+            flowChart.innerHTML = `<div class="mermaid">${mermaidCode}</div>`;
+
+            // Mermaid描画
+            mermaid.init(undefined, document.querySelectorAll('.mermaid'));
+
+            // DX分析実行
+            analyzeDXOpportunities();
+        }
+
+        function analyzeDXOpportunities() {
+            const analysisDiv = document.getElementById('dxAnalysis');
+            const opportunities = [];
+
+            conversationState.steps.forEach((step, index) => {
+                dxPatterns.forEach(pattern => {
+                    pattern.keyword.forEach(keyword => {
+                        if (step.description.toLowerCase().includes(keyword)) {
+                            opportunities.push({
+                                step: index + 1,
+                                stepName: step.description,
+                                suggestion: pattern.suggestion,
+                                priority: pattern.priority,
+                                keyword: keyword
+                            });
+                        }
+                    });
+                });
+            });
+
+            if (opportunities.length === 0) {
+                analysisDiv.innerHTML = '<div class="text-gray-500 text-center">自動化可能なポイントが見つかりませんでした</div>';
+                return;
+            }
+
+            let html = '';
+            const priorityColors = {
+                'high': 'bg-red-50 border-red-200',
+                'medium': 'bg-yellow-50 border-yellow-200',
+                'low': 'bg-green-50 border-green-200'
+            };
+
+            const priorityIcons = {
+                'high': '🔥',
+                'medium': '⚡',
+                'low': '💡'
+            };
+
+            opportunities.forEach(opp => {
+                html += `
+                    <div class="border rounded-lg p-4 ${priorityColors[opp.priority]} dx-highlight">
+                        <div class="flex items-start space-x-3">
+                            <span class="text-2xl">${priorityIcons[opp.priority]}</span>
+                            <div class="flex-1">
+                                <h4 class="font-semibold text-gray-800">
+                                    ステップ${opp.step}: ${opp.stepName}
+                                </h4>
+                                <p class="text-sm text-gray-600 mt-1">
+                                    <strong>改善提案:</strong> ${opp.suggestion}
+                                </p>
+                                <div class="flex items-center mt-2 space-x-2">
+                                    <span class="px-2 py-1 text-xs rounded-full ${
+                                        opp.priority === 'high' ? 'bg-red-100 text-red-800' :
+                                        opp.priority === 'medium' ? 'bg-yellow-100 text-yellow-800' :
+                                        'bg-green-100 text-green-800'
+                                    }">
+                                        ${opp.priority === 'high' ? '高優先度' : opp.priority === 'medium' ? '中優先度' : '低優先度'}
+                                    </span>
+                                    <span class="text-xs text-gray-500">
+                                        キーワード: "${opp.keyword}"
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+
+            // 統計サマリー
+            const highCount = opportunities.filter(o => o.priority === 'high').length;
+            const mediumCount = opportunities.filter(o => o.priority === 'medium').length;
+            const lowCount = opportunities.filter(o => o.priority === 'low').length;
+
+            html = `
+                <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-4">
+                    <h4 class="font-semibold text-blue-800 mb-2">📊 DX化ポテンシャル分析結果</h4>
+                    <div class="grid grid-cols-3 gap-4 text-center">
+                        <div class="bg-white rounded p-3">
+                            <div class="text-2xl font-bold text-red-600">${highCount}</div>
+                            <div class="text-sm text-gray-600">高優先度</div>
+                        </div>
+                        <div class="bg-white rounded p-3">
+                            <div class="text-2xl font-bold text-yellow-600">${mediumCount}</div>
+                            <div class="text-sm text-gray-600">中優先度</div>
+                        </div>
+                        <div class="bg-white rounded p-3">
+                            <div class="text-2xl font-bold text-green-600">${lowCount}</div>
+                            <div class="text-sm text-gray-600">低優先度</div>
+                        </div>
+                    </div>
+                </div>
+            ` + html;
+
+            analysisDiv.innerHTML = html;
+        }
+
+        function exportFlow() {
+            const data = {
+                businessType: conversationState.businessType,
+                steps: conversationState.steps,
+                timestamp: new Date().toISOString()
+            };
+            
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `business_flow_${conversationState.businessType}_${new Date().getTime()}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        function resetFlow() {
+            conversationState = {
+                stage: 'initial',
+                businessType: '',
+                steps: [],
+                currentStep: 0
+            };
+
+            document.getElementById('chatMessages').innerHTML = `
+                <div class="chat-message">
+                    <div class="bg-blue-100 p-3 rounded-lg">
+                        <p class="text-sm"><strong>AI:</strong> リセットしました。新しい業務フローの作成を開始しましょう。どのような業務について整理したいですか？</p>
+                    </div>
+                </div>
+            `;
+
+            document.getElementById('flowChart').innerHTML = `
+                <div class="text-center text-gray-500 mt-20">
+                    AIとの対話を開始すると、ここに業務フローが表示されます
+                </div>
+            `;
+
+            document.getElementById('dxAnalysis').innerHTML = `
+                <div class="text-center text-gray-500">
+                    業務フローが作成されると、自動化可能なポイントを分析します
+                </div>
+            `;
+        }
+
+        // Enterキーでメッセージ送信
+        document.getElementById('userInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        // Mermaid初期化
+        mermaid.initialize({ 
+            startOnLoad: true,
+            theme: 'default',
+            flowchart: {
+                htmlLabels: true,
+                curve: 'basis'
+            }
+        });
+    </script>
+</body>
+</html>
